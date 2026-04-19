@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Granja Interactiva: El Desafío</title>
+    <style>
+        body { text-align: center; background: #c2e59c; background: linear-gradient(to right, #64b3f4, #c2e59c); font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #333; margin: 0; padding: 20px; }
+        h1 { color: #2c3e50; text-shadow: 1px 1px 2px white; }
+        
+        #game-container { position: relative; width: 800px; height: 600px; margin: 20px auto; border: 8px solid #8e44ad; border-radius: 15px; box-shadow: 0 10px 20px rgba(0,0,0,0.3); overflow: hidden; background-color: white;}
+        
+        /* Imagen del tablero de fondo */
+        #tablero { width: 100%; height: 100%; display: block; }
+        
+        /* El peón del jugador (usaremos un círculo para no tapar el dibujo) */
+        #jugador { position: absolute; width: 30px; height: 30px; background-color: #ffda79; border: 4px solid #cc8e35; border-radius: 50%; box-shadow: 0 0 10px rgba(0,0,0,0.5); transition: all 0.3s ease-out; z-index: 10; left: 0; top: 0; transform: translate(-50%, -50%); /* Centrar el peón en la coordenada */ }
+
+        #controles { margin-top: 20px; background: rgba(255,255,255,0.8); padding: 15px; border-radius: 10px; display: inline-block; }
+        button { font-size: 1.2rem; padding: 10px 20px; cursor: pointer; background-color: #27ae60; color: white; border: none; border-radius: 5px; transition: background 0.2s; }
+        button:hover { background-color: #2ecc71; }
+        button:disabled { background-color: #95a5a6; cursor: not-allowed; }
+
+        /* Panel de preguntas */
+        #panel-pregunta { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 400px; background: white; padding: 30px; border-radius: 15px; box-shadow: 0 0 50px rgba(0,0,0,0.5); z-index: 100; text-align: left; }
+        #panel-pregunta h2 { margin-top: 0; color: #8e44ad; }
+        .opcion-btn { display: block; width: 100%; margin: 10px 0; padding: 10px; text-align: left; background: #f1f2f6; border: 2px solid #dfe4ea; border-radius: 5px; cursor: pointer; }
+        .opcion-btn:hover { background: #dfe4ea; }
+        
+        #feedback { font-weight: bold; margin-top: 15px; font-size: 1.1rem; text-align: center;}
+        .correcto { color: #27ae60; }
+        .incorrecto { color: #c0392b; }
+    </style>
+</head>
+<body>
+
+    <h1>Granja Interactiva: El Desafío</h1>
+    
+    <div id="game-container">
+        <img src="tablero_granja.png" alt="Tablero de Granja" id="tablero">
+        <div id="jugador"></div>
+    </div>
+
+    <div id="controles">
+        <p>Casilla actual: <span id="info-casilla">START</span> | Dado: <span id="info-dado">-</span></p>
+        <button id="btn-dado" onclick="lanzarDado()">Lanzar Dado</button>
+    </div>
+
+    <div id="panel-pregunta">
+        <h2>Pregunta del Semáforo</h2>
+        <p id="texto-pregunta">...</p>
+        <div id="contenedor-opciones"></div>
+        <p id="feedback"></p>
+        <button id="btn-cerrar" onclick="cerrarPanel()" style="display:none; width: 100%; background-color: #34495e;">Continuar</button>
+    </div>
+
+    <script>
+        // --- CONFIGURACIÓN DEL JUEGO ---
+
+        // 1. Coordenadas aproximadas (X, Y en píxeles) de cada casilla en la imagen de 800x600.
+        // He trazado la ruta visualmente. 'START' es 0, 'FINISH' es 20.
+        const pathCoords = [
+            {x: 170, y: 530}, // 0: START (Diana verde)
+            {x: 230, y: 530}, // 1: Amarillo
+            {x: 290, y: 510}, // 2: Azul
+            {x: 340, y: 470}, // 3: Rojo
+            {x: 370, y: 410}, // 4: Amarillo
+            {x: 420, y: 370}, // 5: Azul
+            {x: 480, y: 370}, // 6: Verde
+            {x: 520, y: 410}, // 7: Naranja
+            {x: 520, y: 470}, // 8: Amarillo
+            {x: 560, y: 520}, // 9: Azul
+            {x: 620, y: 540}, // 10: Rojo
+            {x: 680, y: 520}, // 11: Naranja
+            {x: 730, y: 490}, // 12: Púrpura (Cerca de Oveja)
+            {x: 730, y: 430}, // 13: Rojo
+            {x: 700, y: 370}, // 14: Verde
+            {x: 640, y: 340}, // 15: Naranja
+            {x: 570, y: 310}, // 16: Púrpura (Cerca de Diana Roja)
+            {x: 520, y: 270}, // 17: Rojo
+            {x: 480, y: 220}, // 18: Azul
+            {x: 430, y: 190}, // 19: Verde
+            {x: 410, y: 130}  // 20: FINISH (Diana Amarilla alta)
+        ];
+
+        // 2. Base de datos de preguntas. Se elegirán AL AZAR en cada casilla.
+        // ¡Aquí puedes añadir cientos de preguntas si quieres!
+        const basePreguntas = [
+            { q: "¿Cuántas patas tiene una vaca?", a: ["2", "4", "6"], c: 1 },
+            { q: "¿Qué sonido hace el gallo?", a: ["Muu", "Beuu", "Kikirikí"], c: 2 },
+            { q: "¿De qué animal obtenemos la lana?", a: ["Oveja", "Cerdo", "Pato"], c: 0 },
+            { q: "¿Cuál de estos no es un cultivo común?", a: ["Zanahoria", "Maíz", "Piedras"], c: 2 },
+            { q: "¿Para qué sirve un espantapájaros?", a: ["Decorar", "Asustar aves", "Dar sombra"], c: 1 },
+            { q: "¿Qué animal de la granja pone huevos?", a: ["Perro", "Gallina", "Caballo"], c: 1 },
+            { q: "¿Cómo se llama la cría del cerdo?", a: ["Lechón", "Ternero", "Pollito"], c: 0 },
+            { q: "¿Qué herramienta usa el granjero para cavar?", a: ["Pala", "Rastrillo", "Cubo"], c: 0 },
+            { q: "¿De qué color son los patitos en el estanque?", a: ["Verdes", "Azules", "Amarillos"], c: 2 }
+        ];
+
+        // 3. Tipos de Penitencias (Al azar al fallar)
+        const penitencias = [
+            { msg: "¡Ups! Retrocede 1 casilla.", action: () => moverJugador(-1) },
+            { msg: "¡Vaya error! Retrocede 2 casillas.", action: () => moverJugador(-2) },
+            { msg: "¡CRÍTICO! Regresa al INICIO.", action: () => resetearJuego() }
+        ];
+
+        // --- ESTADO DEL JUEGO ---
+        let casillaActual = 0; // Índice en pathCoords
+        let preguntando = false;
+        let preguntaMostradaActualmente = null;
+
+        const elJugador = document.getElementById('jugador');
+        const elBtnDado = document.getElementById('btn-dado');
+        const elPanel = document.getElementById('panel-pregunta');
+
+        // --- FUNCIONES PRINCIPALES ---
+
+        // Inicializar posición
+        actualizarPosicionVisual();
+
+        function lanzarDado() {
+            if (preguntando) return;
+            elBtnDado.disabled = true;
+
+            // Dado de 1 a 4 para no ir tan rápido
+            const valorDado = Math.floor(Math.random() * 4) + 1;
+            document.getElementById('info-dado').innerText = valorDado;
+
+            // Mover al jugador paso a paso con delay para efecto visual
+            for (let i = 1; i <= valorDado; i++) {
+                setTimeout(() => {
+                    if (moverJugador(1)) { // Si no ha llegado al final
+                        if (i === valorDado) {
+                            // Al detenerse, lanzar pregunta
+                            setTimeout(activarPregunta, 500);
+                        }
+                    } else {
+                        // Ha llegado al final o pasado
+                        finalizarJuego();
+                        i = valorDado + 1; // Romper bucle
+                    }
+                }, i * 350); // Velocidad del salto
+            }
+        }
+
+        // Mueve la lógica del índice del jugador. Retorna 'false' si llega al final.
+        function moverJugador(pasos) {
+            casillaActual += pasos;
+
+            // Control de límites
+            if (casillaActual < 0) casillaActual = 0;
+            if (casillaActual >= pathCoords.length - 1) {
+                casillaActual = pathCoords.length - 1;
+                actualizarPosicionVisual();
+                return false; // Llegó al final
+            }
+
+            actualizarPosicionVisual();
+            return true;
+        }
+
+        function resetearJuego() {
+            casillaActual = 0;
+            actualizarPosicionVisual();
+        }
+
+        function actualizarPosicionVisual() {
+            const coords = pathCoords[casillaActual];
+            // Actualizar CSS (top/left) para mover el peón
+            elJugador.style.left = coords.x + 'px';
+            elJugador.style.top = coords.y + 'px';
+            document.getElementById('info-casilla').innerText = (casillaActual === 0) ? "START" : casillaActual;
+        }
+
+        // --- LÓGICA DE PREGUNTAS Y SEMÁFORO ---
+
+        function activarPregunta() {
+            // Evitar preguntas en el START
+            if (casillaActual === 0) {
+                elBtnDado.disabled = false;
+                return;
+            }
+
+            preguntando = true;
+            elPanel.style.display = 'block';
+            document.getElementById('feedback').innerText = "";
+            document.getElementById('btn-cerrar').style.display = 'none';
+
+            // 1. Elegir una pregunta AL AZAR de la base de datos
+            const indiceAzar = Math.floor(Math.random() * basePreguntas.length);
+            preguntaMostradaActualmente = basePreguntas[indiceAzar];
+
+            // 2. Mostrar pregunta y opciones
+            document.getElementById('texto-pregunta').innerText = preguntaMostradaActualmente.q;
+            const contenedorOp = document.getElementById('contenedor-opciones');
+            contenedorOp.innerHTML = ""; // Limpiar anteriores
+
+            preguntaMostradaActualmente.a.forEach((opcion, index) => {
+                const btn = document.createElement('button');
+                btn.className = 'opcion-btn';
+                btn.innerText = opcion;
+                btn.onclick = () => comprobarRespuesta(index);
+                contenedorOp.appendChild(btn);
+            });
+        }
+
+        function comprobarRespuesta(indiceElegido) {
+            // Deshabilitar botones de opción para que no elijan dos veces
+            const botones = document.querySelectorAll('.opcion-btn');
+            botones.forEach(b => b.disabled = true);
+
+            const feedback = document.getElementById('feedback');
+
+            if (indiceElegido === preguntaMostradaActualmente.c) {
+                // CORRECTO
+                feedback.innerText = "¡CORRECTO! Sonido de Semáforo Verde.";
+                feedback.className = "correcto";
+                reproducirSonido(true);
+            } else {
+                // INCORRECTO
+                feedback.innerText = "¡ERROR! Sonido de Semáforo Rojo.";
+                feedback.className = "incorrecto";
+                reproducirSonido(false);
+                
+                // Aplicar Penitencia
+                setTimeout(aplicarPenitencia, 1000);
+            }
+
+            document.getElementById('btn-cerrar').style.display = 'block';
+        }
+
+        function aplicarPenitencia() {
+            // Elegir penitencia al azar
+            const penAzar = penitencias[Math.floor(Math.random() * penitencias.length)];
+            const feedback = document.getElementById('feedback');
+            
+            feedback.innerText += "\nPenitencia: " + penAzar.msg;
+            feedback.className = "incorrecto"; // Mantener color rojo
+
+            // Ejecutar la acción de la penitencia (mover o resetear)
+            penAzar.action();
+        }
+
+        function cerrarPanel() {
+            elPanel.style.display = 'none';
+            preguntando = false;
+            elBtnDado.disabled = false;
+            document.getElementById('info-dado').innerText = "-";
+        }
+
+        function finalizarJuego() {
+            alert("¡FELICIDADES! ¡Has llegado al final de la granja!");
+            resetearJuego();
+            elBtnDado.disabled = false;
+        }
+
+        // --- SÍNTESIS DE SONIDO (SEMÁFORO) ---
+        function reproducirSonido(esCorrecto) {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+
+            // Configuración del tono
+            oscillator.type = esCorrecto ? "sine" : "square"; // Suave vs Brusco
+            oscillator.frequency.setValueAtTime(esCorrecto ? 660 : 110, audioCtx.currentTime); // Agudo vs Grave
+            
+            // Conexiones
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            // Iniciar y rampas de volumen
+            oscillator.start();
+            gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.6);
+            
+            oscillator.stop(audioCtx.currentTime + 0.6);
+        }
+
+    </script>
+</body>
+</html>
